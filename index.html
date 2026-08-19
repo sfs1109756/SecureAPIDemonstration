@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>API Test Client</title>
+  <style>
+    body { font-family: monospace; background: #1e1e1e; color: #d4d4d4; padding: 30px; }
+    button { background: #0e639c; color: white; border: none; padding: 10px 20px; cursor: pointer; margin: 5px; font-size: 14px; border-radius: 4px; }
+    button:hover { background: #1177bb; }
+    pre { background: #252526; padding: 20px; border-radius: 6px; overflow: auto; border: 1px solid #3c3c3c; min-height: 80px; }
+    .label { color: #9cdcfe; margin-top: 20px; display: block; }
+    .err { color: #f48771; }
+    .ok { color: #4ec9b0; }
+    .hint { color: #6a9955; font-size: 12px; margin-top: 6px; }
+  </style>
+</head>
+<body>
+
+<h2 style="color:#569cd6">SafeAir API Test Client</h2>
+<p style="color:#888">Token is sent via <strong style="color:#ce9178">X-Request-Token</strong> header — nothing sensitive in the URL</p>
+
+<button onclick="fetchData()">▶ Fetch Data (correct flow)</button>
+<button onclick="fetchDirect()">⚠ Try Direct (no token)</button>
+<button onclick="fetchReused()">⚠ Try Reused Token</button>
+
+<p class="hint">
+  // Open Network tab → Headers → you'll see X-Session-Key and X-Request-Token
+</p>
+
+<span class="label">// Output:</span>
+<pre id="output">Waiting...</pre>
+
+<script>
+  const SESSION_KEY = 'my-session-abc123';
+  const BASE = 'http://localhost:5000';
+  let lastToken = null;
+
+  function log(data, isError = false) {
+    const el = document.getElementById('output');
+    el.className = isError ? 'err' : 'ok';
+    el.textContent = JSON.stringify(data, null, 2);
+  }
+
+  // ── CORRECT FLOW ──────────────────────────────────────────────────────────
+  async function fetchData() {
+    try {
+      // Step 1: Get token — session key sent in header, not URL
+      const tokenRes = await fetch(`${BASE}/auth/token`, {
+        headers: {
+          'X-Session-Key': SESSION_KEY   // ← header, not query string
+        }
+      });
+      const tokenData = await tokenRes.json();
+
+      if (tokenData.status !== 'success') {
+        log({ error: 'Token fetch failed', ...tokenData }, true);
+        return;
+      }
+
+      lastToken = tokenData.token;
+      log({ step: '1 - Got token', token: lastToken, expires_in: tokenData.expires_in });
+
+      // Step 2: Call API — HMAC token sent in header, not URL
+      const dataRes = await fetch(`${BASE}/api/data`, {
+        headers: {
+          'X-Request-Token': lastToken   // ← header, not query string
+        }
+      });
+      const data = await dataRes.json();
+      log({ step: '2 - API Response', httpStatus: dataRes.status, ...data }, dataRes.status !== 200);
+
+    } catch (e) {
+      log({ error: e.message }, true);
+    }
+  }
+
+  // ── NO TOKEN ──────────────────────────────────────────────────────────────
+  async function fetchDirect() {
+    try {
+      const res = await fetch(`${BASE}/api/data`);
+      const data = await res.json();
+      log({ step: 'Direct (no token)', httpStatus: res.status, ...data }, true);
+    } catch (e) {
+      log({ error: e.message }, true);
+    }
+  }
+
+  // ── REUSED TOKEN ──────────────────────────────────────────────────────────
+  async function fetchReused() {
+    if (!lastToken) {
+      log({ error: 'Click "Fetch Data" first to get a token' }, true);
+      return;
+    }
+    try {
+      const res = await fetch(`${BASE}/api/data`, {
+        headers: { 'X-Request-Token': lastToken }
+      });
+      const data = await res.json();
+      log({ step: 'Reused token attempt', httpStatus: res.status, ...data }, true);
+    } catch (e) {
+      log({ error: e.message }, true);
+    }
+  }
+</script>
+
+</body>
+</html>
